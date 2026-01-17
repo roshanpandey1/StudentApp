@@ -34,14 +34,14 @@ router.post('/', authenticate, requireAdmin, [
     const { name, description } = req.body;
     const pool = db.getPool();
 
-    const [result] = await pool.query(
+    const [rows, meta] = await pool.query(
       'INSERT INTO sections (name, description) VALUES (?, ?)',
       [name, description || null]
     );
 
     res.status(201).json({
       message: 'Section created successfully',
-      section: { id: result.insertId, name, description }
+      section: { id: meta.insertId, name, description }
     });
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') {

@@ -6,32 +6,42 @@ import ReactPlayer from 'react-player';
 import './Dashboard.css';
 
 const StudentDashboard = () => {
-  const { user, logout } = useContext(AuthContext);
+  const { user, logout, loading } = useContext(AuthContext);
   const navigate = useNavigate();
   const [sections, setSections] = useState([]);
   const [videos, setVideos] = useState([]);
   const [selectedSection, setSelectedSection] = useState(null);
   const [selectedVideo, setSelectedVideo] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [videosLoading, setVideosLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    // Wait until auth state is resolved before calling protected endpoints
+    if (loading) return;
+
     if (user && user.role !== 'student') {
       navigate('/admin', { replace: true });
+      return;
     }
+
+    // Only fetch sections when auth is ready
     fetchSections();
-  }, [user, navigate]);
+  }, [user, navigate, loading]);
 
   useEffect(() => {
+    // avoid fetching videos until auth is ready
+    if (loading) return;
+
     if (selectedSection) {
       fetchSectionVideos(selectedSection);
     } else {
       fetchAllVideos();
     }
-  }, [selectedSection]);
+  }, [selectedSection, loading]);
 
   const fetchSections = async () => {
     try {
+      console.log('Fetching sections 1');
       const response = await axios.get('/api/students/sections');
       setSections(response.data.sections);
       if (response.data.sections.length > 0) {
@@ -44,26 +54,28 @@ const StudentDashboard = () => {
   };
 
   const fetchAllVideos = async () => {
-    setLoading(true);
+    console.log('Fetching all videos 1');
+    setVideosLoading(true);
     try {
       const response = await axios.get('/api/students/videos');
       setVideos(response.data.videos);
     } catch (error) {
       setError('Failed to fetch videos');
     } finally {
-      setLoading(false);
+      setVideosLoading(false);
     }
   };
 
   const fetchSectionVideos = async (sectionId) => {
-    setLoading(true);
+    console.log('Fetching section videos', { sectionId, url: `/api/students/sections/${sectionId}/videos` });
+    setVideosLoading(true);
     try {
       const response = await axios.get(`/api/students/sections/${sectionId}/videos`);
       setVideos(response.data.videos);
     } catch (error) {
       setError('Failed to fetch videos');
     } finally {
-      setLoading(false);
+      setVideosLoading(false);
     }
   };
 
@@ -96,7 +108,10 @@ const StudentDashboard = () => {
                 <button
                   key={section.id}
                   className={selectedSection === section.id ? 'active' : ''}
-                  onClick={() => setSelectedSection(section.id)}
+                  onClick={() => {
+                    console.log('Section clicked', section);
+                    setSelectedSection(section.id);
+                  }}
                 >
                   {section.name}
                 </button>
@@ -149,7 +164,7 @@ const StudentDashboard = () => {
                     ? sections.find(s => s.id === selectedSection)?.name + ' Videos'
                     : 'All Videos'}
                 </h2>
-                {loading ? (
+                {videosLoading ? (
                   <div className="spinner"></div>
                 ) : videos.length === 0 ? (
                   <div className="card">

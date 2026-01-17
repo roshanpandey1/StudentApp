@@ -5,12 +5,32 @@ const { getSignedUrl } = require('../config/s3');
 
 const router = express.Router();
 
+// Debug helper to print key request info without leaking full tokens
+const debugRequest = (req) => {
+  const authHeader = req.headers.authorization || '';
+  const tokenPreview = authHeader.split(' ')[1]
+    ? authHeader.split(' ')[1].slice(0, 8) + '...'
+    : null;
+
+  return {
+    method: req.method,
+    path: req.originalUrl || req.url,
+    user: req.user ? { id: req.user.id, email: req.user.email, role: req.user.role } : null,
+    params: req.params,
+    query: req.query,
+    body: req.body,
+    authPresent: !!authHeader,
+    tokenPreview
+  };
+};
 // All student routes require authentication
 router.use(authenticate);
 
 // Get assigned sections
 router.get('/sections', async (req, res) => {
   try {
+    console.log('Request:', debugRequest(req));
+
     const pool = db.getPool();
     const [sections] = await pool.query(
       `SELECT s.id, s.name, s.description
@@ -31,6 +51,8 @@ router.get('/sections', async (req, res) => {
 // Get videos for assigned sections
 router.get('/videos', async (req, res) => {
   try {
+    console.log('Request:', debugRequest(req));
+
     const pool = db.getPool();
     const [videos] = await pool.query(
       `SELECT v.id, v.title, v.section_id, v.s3_key, v.s3_url, v.created_at,
@@ -73,9 +95,20 @@ router.get('/videos', async (req, res) => {
 // Get videos by section
 router.get('/sections/:sectionId/videos', async (req, res) => {
   try {
-    const { sectionId } = req.params;
+    // resolve sectionId from URL param, query string, or request body
+    let sectionId = req.params.sectionId || req.query.sectionId || req.body.sectionId;
     const pool = db.getPool();
 
+    // normalize and validate
+    if (sectionId !== undefined) {
+      sectionId = Number(sectionId);
+    }
+
+    console.log('Request:', debugRequest(req), 'resolvedSectionId:', sectionId);
+
+    if (!sectionId || Number.isNaN(sectionId)) {
+      return res.status(400).json({ message: 'sectionId is required and must be a number' });
+    }
     // Verify user has access to this section
     const [userSections] = await pool.query(
       'SELECT section_id FROM user_sections WHERE user_id = ? AND section_id = ?',
@@ -96,6 +129,7 @@ router.get('/sections/:sectionId/videos', async (req, res) => {
       [sectionId]
     );
 
+    console.log(`section ${sectionId}`);
     // Generate signed URLs
     const videosWithUrls = await Promise.all(
       videos.map(async (video) => {

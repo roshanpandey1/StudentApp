@@ -38,25 +38,31 @@ router.post('/students', [
     const passwordHash = await bcrypt.hash(password, 10);
 
     // Create user
-    const [result] = await pool.query(
+    const [rows, meta] = await pool.query(
       'INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)',
       [name, email, passwordHash, 'student']
     );
 
-    const userId = result.insertId;
-
-    // Assign sections
+    const userId = meta.insertId;
+    // Assign sections (make assignment non-fatal so user creation succeeds even if assignment fails)
+    let assignmentError = false;
     if (sectionIds && sectionIds.length > 0) {
-      for (const sectionId of sectionIds) {
-        await pool.query(
-          'INSERT INTO user_sections (user_id, section_id) VALUES (?, ?)',
-          [userId, sectionId]
-        );
+      try {
+        for (const sectionId of sectionIds) {
+          console.log(`Assigning section ${sectionId} to user ${userId}`);
+          await pool.query(
+            'INSERT INTO user_sections (user_id, section_id) VALUES (?, ?)',
+            [userId, sectionId]
+          );
+        }
+      } catch (assignErr) {
+        assignmentError = true;
+        console.error('Failed to assign sections for user', userId, assignErr);
       }
     }
 
     res.status(201).json({
-      message: 'Student created successfully',
+      message: assignmentError ? 'Student created but some section assignments failed' : 'Student created successfully',
       user: { id: userId, name, email, role: 'student' }
     });
   } catch (error) {
@@ -162,6 +168,15 @@ router.post('/videos', uploadVideo.single('video'), [
       return res.status(400).json({ message: 'Video file is required' });
     }
 
+    // Debug: log upload file metadata
+    console.log('Upload file metadata:', {
+      originalname: req.file.originalname,
+      key: req.file.key,
+      location: req.file.location,
+      mimetype: req.file.mimetype,
+      size: req.file.size
+    });
+
     const { title, sectionId } = req.body;
     const pool = db.getPool();
 
@@ -172,15 +187,17 @@ router.post('/videos', uploadVideo.single('video'), [
     }
 
     // Save video metadata
-    const [result] = await pool.query(
+    const [videoRows, videoMeta] = await pool.query(
       'INSERT INTO videos (title, section_id, s3_key, s3_url, uploaded_by) VALUES (?, ?, ?, ?, ?)',
       [title, sectionId, req.file.key, req.file.location, req.user.id]
     );
 
+    console.log('Inserted video result:', videoMeta);
+
     res.status(201).json({
       message: 'Video uploaded successfully',
       video: {
-        id: result.insertId,
+        id: videoMeta.insertId,
         title,
         sectionId,
         s3Url: req.file.location
